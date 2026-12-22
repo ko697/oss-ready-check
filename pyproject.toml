@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oss-ready-check"
+version = "0.1.0"
+description = "Check whether a public GitHub repository is ready for open-source contributors and maintainer programs."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "ko697" }]
+keywords = ["github", "open-source", "maintainer", "repository", "cli"]
+classifiers = [
+  "Environment :: Console",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Quality Assurance",
+]
+
+[project.scripts]
+oss-ready-check = "oss_ready_check.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ko697/oss-ready-check"
+Repository = "https://github.com/ko697/oss-ready-check"
+Issues = "https://github.com/ko697/oss-ready-check/issues"
+
+[tool.setuptools.packages.find]
+include = ["oss_ready_check*"]
