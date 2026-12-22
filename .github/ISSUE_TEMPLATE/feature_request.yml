@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest a new readiness check or output improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who is helped, and what decision does this improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: Describe the check or output you want.
+    validations:
+      required: true
+  - type: textarea
+    id: signal
+    attributes:
+      label: Public signal
+      description: How can GitHub data verify this without guessing?
