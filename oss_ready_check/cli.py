@@ -49,6 +49,7 @@ class Report:
     open_issues: int
     pushed_at: str | None
     checks: list[Check]
+    latest_release: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -138,6 +139,8 @@ def evaluate(
     repo: dict[str, Any],
     community: dict[str, Any] | None,
     has_security_policy: bool,
+    latest_release: str | None = None,
+    has_changelog: bool = False,
     *,
     now: datetime | None = None,
 ) -> Report:
@@ -210,8 +213,8 @@ def evaluate(
     checks.append(
         Check(
             "Open-source license",
-            15 if has_license else 0,
-            15,
+            10 if has_license else 0,
+            10,
             f"Detected license: {spdx}." if has_license else "No recognized license detected.",
             "" if has_license else "Add a LICENSE file such as MIT or Apache-2.0.",
         )
@@ -284,6 +287,32 @@ def evaluate(
         )
     )
 
+    checks.append(
+        Check(
+            "Published release",
+            5 if latest_release else 0,
+            5,
+            f"Latest release: {latest_release}."
+            if latest_release
+            else "No published release detected.",
+            ""
+            if latest_release
+            else "Publish a tagged release so users can pin a known version.",
+        )
+    )
+
+    checks.append(
+        Check(
+            "Changelog",
+            5 if has_changelog else 0,
+            5,
+            "Changelog detected." if has_changelog else "No changelog detected.",
+            ""
+            if has_changelog
+            else "Add CHANGELOG.md so users can see what changed between versions.",
+        )
+    )
+
     pushed_at = repo.get("pushed_at")
     pushed = _parse_time(pushed_at)
     if pushed is None:
@@ -291,11 +320,11 @@ def evaluate(
     else:
         age_days = max(0, (now - pushed).days)
         if age_days <= 90:
-            recent_points = 15
-        elif age_days <= 180:
             recent_points = 10
+        elif age_days <= 180:
+            recent_points = 6
         elif age_days <= 365:
-            recent_points = 5
+            recent_points = 3
         else:
             recent_points = 0
         recent_detail = f"Last pushed {age_days} day(s) ago ({pushed_at})."
@@ -303,10 +332,10 @@ def evaluate(
         Check(
             "Recent maintenance",
             recent_points,
-            15,
+            10,
             recent_detail,
             ""
-            if recent_points == 15
+            if recent_points == 10
             else "Ship a real fix or improvement; do not make empty commits.",
         )
     )
@@ -323,7 +352,27 @@ def evaluate(
         open_issues=int(repo.get("open_issues_count") or 0),
         pushed_at=pushed_at,
         checks=checks,
+        latest_release=latest_release,
     )
+
+
+_CHANGELOG_PATHS = ("CHANGELOG.md", "CHANGELOG", "HISTORY.md", "NEWS.md")
+
+
+def _latest_release_tag(client: GitHubClient, slug: str) -> str | None:
+    releases = client.get_optional_json(f"/repos/{slug}/releases?per_page=1")
+    if isinstance(releases, list) and releases and isinstance(releases[0], dict):
+        tag = releases[0].get("tag_name")
+        if isinstance(tag, str) and tag.strip():
+            return tag.strip()
+    return None
+
+
+def _has_changelog(client: GitHubClient, slug: str) -> bool:
+    for path in _CHANGELOG_PATHS:
+        if client.get_optional_json(f"/repos/{slug}/contents/{path}") is not None:
+            return True
+    return False
 
 
 def fetch_report(client: GitHubClient, repo_ref: str) -> Report:
@@ -333,7 +382,13 @@ def fetch_report(client: GitHubClient, repo_ref: str) -> Report:
     security = client.get_optional_json(f"/repos/{slug}/contents/SECURITY.md")
     if security is None:
         security = client.get_optional_json(f"/repos/{slug}/contents/.github/SECURITY.md")
-    return evaluate(repo, community, security is not None)
+    return evaluate(
+        repo,
+        community,
+        security is not None,
+        latest_release=_latest_release_tag(client, slug),
+        has_changelog=_has_changelog(client, slug),
+    )
 
 
 def render_text(report: Report) -> str:
