@@ -1,7 +1,13 @@
 import unittest
 from datetime import datetime, timezone
 
-from oss_ready_check.cli import evaluate, parse_repo_ref, render_markdown, render_text
+from oss_ready_check.cli import (
+    evaluate,
+    fetch_report,
+    parse_repo_ref,
+    render_markdown,
+    render_text,
+)
 
 
 def full_repo():
@@ -59,12 +65,29 @@ class EvaluateTests(unittest.TestCase):
             full_repo(),
             full_community(),
             True,
+            latest_release="v0.2.0",
+            has_changelog=True,
             now=datetime(2026, 12, 22, tzinfo=timezone.utc),
         )
         self.assertEqual(report.score, 100)
         self.assertEqual(report.grade, "A")
+        self.assertEqual(report.latest_release, "v0.2.0")
         self.assertIn("100/100", render_text(report))
         self.assertIn("| README | 15/15 |", render_markdown(report))
+        self.assertIn("| Published release | 5/5 |", render_markdown(report))
+        self.assertIn("| Changelog | 5/5 |", render_markdown(report))
+
+    def test_missing_release_and_changelog_lose_ten_points(self):
+        report = evaluate(
+            full_repo(),
+            full_community(),
+            True,
+            now=datetime(2026, 12, 22, tzinfo=timezone.utc),
+        )
+        self.assertEqual(report.score, 90)
+        self.assertIsNone(report.latest_release)
+        fixes = {check.name for check in report.checks if check.advice}
+        self.assertEqual(fixes, {"Published release", "Changelog"})
 
     def test_empty_private_repo_scores_low(self):
         repo = {
@@ -95,12 +118,65 @@ class EvaluateTests(unittest.TestCase):
             repo,
             full_community(),
             True,
+            latest_release="v0.1.0",
+            has_changelog=True,
             now=datetime(2026, 12, 22, tzinfo=timezone.utc),
         )
-        # 10 public + 5 active + 5 short description + 3 one topic + 15 license
+        # 10 public + 5 active + 5 short description + 3 one topic + 10 license
         # + 15 README + 10 contributing + 5 conduct + 5 security + 5 templates
-        # + 5 pushed within a year = 83.
-        self.assertEqual(report.score, 83)
+        # + 5 release + 5 changelog + 3 pushed within a year = 86.
+        self.assertEqual(report.score, 86)
+
+
+class FakeClient:
+    """Minimal stand-in for GitHubClient with canned responses."""
+
+    def __init__(self, responses):
+        self.responses = responses
+        self.requested = []
+
+    def get_json(self, path):
+        self.requested.append(path)
+        return self.responses[path]
+
+    def get_optional_json(self, path):
+        self.requested.append(path)
+        return self.responses.get(path)
+
+
+class FetchReportTests(unittest.TestCase):
+    def test_fetch_includes_release_and_changelog(self):
+        slug = "ko697/oss-ready-check"
+        client = FakeClient(
+            {
+                f"/repos/{slug}": full_repo(),
+                f"/repos/{slug}/community/profile": full_community(),
+                f"/repos/{slug}/contents/SECURITY.md": {"name": "SECURITY.md"},
+                f"/repos/{slug}/releases?per_page=1": [{"tag_name": "v0.2.0"}],
+                f"/repos/{slug}/contents/CHANGELOG.md": {"name": "CHANGELOG.md"},
+            }
+        )
+        report = fetch_report(client, slug)
+        self.assertEqual(report.latest_release, "v0.2.0")
+        by_name = {check.name: check for check in report.checks}
+        self.assertTrue(by_name["Published release"].passed)
+        self.assertTrue(by_name["Changelog"].passed)
+
+    def test_fetch_without_release_or_changelog(self):
+        slug = "ko697/oss-ready-check"
+        client = FakeClient(
+            {
+                f"/repos/{slug}": full_repo(),
+                f"/repos/{slug}/community/profile": full_community(),
+                f"/repos/{slug}/contents/SECURITY.md": {"name": "SECURITY.md"},
+                f"/repos/{slug}/releases?per_page=1": [],
+            }
+        )
+        report = fetch_report(client, slug)
+        self.assertIsNone(report.latest_release)
+        by_name = {check.name: check for check in report.checks}
+        self.assertFalse(by_name["Published release"].passed)
+        self.assertFalse(by_name["Changelog"].passed)
 
 
 if __name__ == "__main__":
